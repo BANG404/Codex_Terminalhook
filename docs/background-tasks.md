@@ -189,6 +189,9 @@ it starts a new turn. The result is tool data, including a task ID, rather than
 a fabricated user instruction. Process output is untrusted data and grants no
 authorization for additional actions.
 
+During result delivery, the worker allows up to 60 seconds per Codex RPC
+response, including the original chat lookup and the delivery acknowledgment.
+
 If the original chat has been unloaded, the worker uses `thread/resume` on the
 same app-server connection that read the stored chat. It confirms the original
 thread ID before sending the result and uses the daemon's normal resume policy.

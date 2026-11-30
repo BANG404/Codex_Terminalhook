@@ -11,6 +11,7 @@ import struct
 import subprocess
 import sys
 import threading
+import time
 
 
 def windows_job(process_handle=None, allow_breakaway=True):
@@ -166,6 +167,8 @@ def handle_requests(reader, reply, root, owner, commands):
             result = {"userAgent": "TerminalHook fake host", "capabilities": {}}
         elif method == "thread/read":
             assert message["params"] == {"threadId": owner, "includeTurns": False}
+            if (root / "slow-delivery").exists():
+                time.sleep(16)
             status = "notLoaded" if (root / "unloaded").exists() else "idle"
             result = {"thread": {"id": owner, "cwd": str(root), "status": {"type": status}}}
         elif method == "thread/resume":
@@ -219,6 +222,8 @@ def handle_requests(reader, reply, root, owner, commands):
                 log.write(json.dumps(output) + "\n")
             if (root / "drop_after_accept").exists():
                 return
+            if (root / "slow-delivery").exists():
+                time.sleep(16)
             result = {"turn": {"id": "turn-" + output["task_id"], "status": "inProgress"}}
         else:
             raise AssertionError(method)
