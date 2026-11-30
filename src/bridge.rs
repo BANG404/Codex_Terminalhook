@@ -12,15 +12,28 @@ use tokio_tungstenite::{WebSocketStream, tungstenite::Message};
 type Socket = WebSocketStream<Join<ChildStdout, ChildStdin>>;
 mod proxy;
 pub(crate) const RPC_TIMEOUT: Duration = Duration::from_secs(15);
+const DELIVERY_RESPONSE_TIMEOUT: Duration = Duration::from_secs(60);
 
 pub struct Bridge {
     socket: Socket,
     proxy: proxy::Proxy,
     next_id: u64,
+    response_timeout: Duration,
 }
 
 impl Bridge {
     pub async fn connect() -> Result<Self, String> {
+        Self::connect_with_response_timeout(RPC_TIMEOUT).await
+    }
+
+    pub async fn connect_for_delivery(thread_id: &str) -> Result<Self, String> {
+        // A finished worker can wait longer for a busy daemon to answer.
+        let mut bridge = Self::connect_with_response_timeout(DELIVERY_RESPONSE_TIMEOUT).await?;
+        bridge.prepare_delivery(thread_id).await?;
+        Ok(bridge)
+    }
+
+    async fn connect_with_response_timeout(response_timeout: Duration) -> Result<Self, String> {
         let (mut proxy, stream) = proxy::Proxy::spawn(proxy::ProxyCommand::from_env()?).await?;
         // The control socket carries WebSocket frames, including through the raw stdio proxy.
         let handshake = timeout(
@@ -45,6 +58,7 @@ impl Bridge {
             socket,
             proxy,
             next_id: 0,
+            response_timeout,
         };
         bridge.rpc("initialize", json!({"clientInfo":{"name":"terminalhook_background","version":env!("TERMINALHOOK_VERSION")},"capabilities":{"experimentalApi":true}})).await?;
         bridge.send(json!({"method":"initialized"})).await?;
@@ -99,7 +113,7 @@ impl Bridge {
 
     pub async fn rpc(&mut self, method: &str, params: Value) -> Result<Value, String> {
         let id = self.request(method, params).await?;
-        let result = timeout(RPC_TIMEOUT, async {
+        let result = timeout(self.response_timeout, async {
             loop {
                 let value = self.receive().await?;
                 if value["id"].as_u64() == Some(id) {
@@ -139,7 +153,7 @@ impl Bridge {
         Ok(verified_thread(&result, thread_id)?.clone())
     }
 
-    pub async fn prepare_delivery(&mut self, thread_id: &str) -> Result<(), String> {
+    async fn prepare_delivery(&mut self, thread_id: &str) -> Result<(), String> {
         let thread = self.read_thread(thread_id).await?;
         if !thread_is_loaded(&thread)? {
             // Only the daemon that resolved the original thread handles its resume.
