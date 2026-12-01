@@ -1,11 +1,11 @@
 {
   "schemaVersion": 1,
-  "version": "0.8.0-alpha.146.g19da273490c0",
-  "baseVersion": "0.8.0",
+  "version": "0.9.0-alpha.154.g5e7d2227eaf0",
+  "baseVersion": "0.9.0",
   "channel": "alpha",
-  "revision": "19da273490c01a0f48de47aedad7b801cf9238d5",
-  "sequence": 146,
-  "sourceDateEpoch": 1795173487,
-  "builtAt": "2026-11-20T11:18:07+00:00",
+  "revision": "5e7d2227eaf07207e655ce981d8626874818df75",
+  "sequence": 154,
+  "sourceDateEpoch": 1796107976,
+  "builtAt": "2026-12-01T06:52:56+00:00",
   "dirty": false
 }
