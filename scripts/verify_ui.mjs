@@ -91,6 +91,7 @@ function tool(name, args = {}, appId) {
   }, appId);
 }
 let browser;
+let stopTaskId;
 try {
   await rpc("initialize", {
     protocolVersion: "2025-11-25",
@@ -159,6 +160,7 @@ try {
     '<style>body{margin:0;background:#fff;padding:18px}iframe{width:100%;height:800px;border:0;border-radius:14px}</style><iframe title="TerminalHook task dashboard"></iframe>',
   );
   await page.evaluate((submitted) => {
+    window.taskContext = submitted;
     window.hostCalls = [];
     window.toolCalls = [];
     window.toolArgs = [];
@@ -179,7 +181,7 @@ try {
         // Opening submit_task's resource delivers the single-task result before
         // initialization finishes. Its task ID scopes the first detail read.
         frame.contentWindow.postMessage(
-          { jsonrpc: "2.0", method: "ui/notifications/tool-result", params: { structuredContent: submitted } },
+          { jsonrpc: "2.0", method: "ui/notifications/tool-result", params: { structuredContent: window.taskContext } },
           "*",
         );
         result = {
@@ -191,7 +193,12 @@ try {
         const { name, arguments: args } = message.params;
         window.toolCalls.push(name);
         window.toolArgs.push(args);
-        result = await window.callMcp(name, args, message.id);
+        if (name === "cancel_task" && window.rejectStop) {
+          result = { isError: true, structuredContent: { message: "Worker control unavailable" } };
+        } else {
+          if (name === "cancel_task") await new Promise(resolve => { window.releaseStop = resolve; });
+          result = await window.callMcp(name, args, message.id);
+        }
       } else return;
       frame.contentWindow.postMessage(
         { jsonrpc: "2.0", id: message.id, result },
@@ -234,6 +241,7 @@ try {
   assert.equal(await frame.locator("html").getAttribute("lang"), "en");
   // Native state/result events must update this task without list reads.
   await frame.locator(".task-badges .status-badge").filter({hasText: "failed"}).waitFor();
+  assert.equal(await frame.getByRole("button", { name: "Stop task", exact: true }).count(), 0);
   const terminal = frame.locator("[data-slot=trace]");
   const terminalTrigger = terminal.getByRole("button", { name: /exited with code 1$/ });
   const codeBlock = terminal.locator("[data-slot=code-block]");
@@ -333,6 +341,48 @@ try {
   const callsAtTeardown = await page.evaluate(() => window.toolCalls.length);
   await notify({ structuredContent: {...actual, status: "completed"} });
   assert.equal(await page.evaluate(() => window.toolCalls.length), callsAtTeardown);
+
+  const stoppable = (await tool("submit_task", {
+    task_key: "dashboard-stop",
+    program: process.env.TERMINALHOOK_TEST_PYTHON || "python3",
+    args: ["-u", "-c", "from threading import Event\nEvent().wait()"],
+    cwd: root,
+  })).structuredContent;
+  stopTaskId = stoppable.task_id;
+  const stopContext = (await tool("get_task", { task_id: stopTaskId })).structuredContent;
+  await page.evaluate(stopContext => {
+    window.taskContext = stopContext;
+    window.toolCalls = [];
+    window.toolArgs = [];
+    window.rejectStop = true;
+  }, stopContext);
+  await page.locator("iframe").evaluate((frame, html) => { frame.srcdoc = html; }, html);
+  await frame.locator('.task-badges [data-status="running"]').waitFor();
+  const stopButton = frame.getByRole("button", { name: "Stop task", exact: true });
+  await stopButton.click();
+  await frame.getByRole("status").filter({ hasText: "Stop failed: Error: Worker control unavailable" }).waitFor();
+
+  await page.evaluate(() => { window.rejectStop = false; });
+  await stopButton.click();
+  await page.waitForFunction(() => typeof window.releaseStop === "function");
+  const stopping = frame.getByRole("button", { name: "Stopping…", exact: true });
+  assert.equal(await stopping.isDisabled(), true);
+  await stopping.evaluate(button => button.click());
+  assert.equal(await page.evaluate(() => window.toolCalls.filter(name => name === "cancel_task").length), 2);
+  await page.evaluate(() => { window.releaseStop(); });
+  await frame.locator('.task-badges [data-status="cancelled"]').waitFor();
+  await frame.getByLabel("Delivery: delivered", { exact: true }).waitFor();
+  assert.equal(await stopButton.count(), 0);
+  assert.equal(await stopping.count(), 0);
+  const cancelled = (await tool("get_task", { task_id: stoppable.task_id })).structuredContent;
+  assert.equal(cancelled.result.status, "cancelled");
+  assert.equal(cancelled.result.process_running, false);
+  stopTaskId = undefined;
+  const stopCalls = await page.evaluate(() => window.toolCalls);
+  assert.equal(stopCalls.filter(name => name === "get_task").length, 1);
+  assert.ok(!stopCalls.includes("list_tasks"));
+  assert.ok((await page.evaluate(() => window.toolArgs)).every(args => args.task_id === stoppable.task_id));
+
   assert.equal(requests.filter(url => /^https?:/.test(url)).length, 0);
   assert.deepEqual(errors, []);
   const calls = await page.evaluate(() => window.hostCalls);
@@ -355,6 +405,7 @@ try {
     startup_callback_orderings: true,
     forked_task_notice_and_no_retry: true,
     native_worker_event_updates: true,
+    dashboard_stop_task_and_wait_for_exit: true,
     unrelated_tasks_ignored: true,
     timeout_callback_renews_without_refresh: true,
     no_idle_or_visibility_polling: true,
@@ -376,6 +427,11 @@ try {
   console.log(JSON.stringify(evidence));
 } finally {
   if (browser) await browser.close();
+  if (stopTaskId) {
+    await tool("cancel_task", { task_id: stopTaskId }).catch(error => {
+      console.error("Failed to stop the test task during cleanup", error);
+    });
+  }
   for (const entry of pending.values()) clearTimeout(entry.timer);
   pending.clear();
   appRequests.clear();

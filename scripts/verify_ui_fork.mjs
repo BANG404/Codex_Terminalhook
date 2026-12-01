@@ -6,7 +6,7 @@ export async function verifyFork(browser, html, denied) {
   const message = "task belongs to a different chat";
   const legacy = { isError: true, content: [{ type: "text", text: JSON.stringify({ status: "error", message }) }] };
   for (const [scenario, failure] of [
-    ["get", denied], ["watch", denied], ["callback", denied],
+    ["get", denied], ["active-snapshot", denied], ["watch", denied], ["callback", denied],
     ["legacy-json", legacy],
     ["legacy-structured", { isError: true, structuredContent: { status: "error", message } }],
     ["legacy-text", { isError: true, content: [{ type: "text", text: message }] }],
@@ -31,7 +31,8 @@ export async function verifyFork(browser, html, denied) {
           if (request.id == null) return;
           if (request.method === "ui/initialize") {
             post({ method: "ui/notifications/tool-result", params: { structuredContent:
-              scenario === "watch" ? task : { task_id: task.task_id } } });
+              scenario === "watch" ? { ...task, status: "completed" } :
+                scenario === "active-snapshot" ? task : { task_id: task.task_id } } });
             post({ id: request.id, result: { hostContext: { theme: "light" } } });
           } else if (request.method === "tools/call") {
             window.toolCalls.push(request.params);

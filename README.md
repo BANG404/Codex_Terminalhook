@@ -27,8 +27,9 @@ Use the host terminal for quick or interactive commands.
 ## Task panel preview
 
 In a compatible MCP Apps host, the task panel shows execution and delivery
-status, the exit code, and command output. These screenshots were captured in
-a browser test host.
+status, the exit code, and command output. Click **Stop task** in the original
+chat to cancel a queued or running task. These screenshots were captured in a
+browser test host.
 
 **Running**
 
