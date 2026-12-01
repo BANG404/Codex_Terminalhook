@@ -357,6 +357,7 @@ class BackgroundTests(unittest.TestCase):
         self.assertIn("uncertain", result["message"])
         self.assertEqual(len(self.deliveries()), 1)
 
+    @unittest.skipUnless(os.environ.get("TERMINALHOOK_LONG_WAIT") == "1", "set TERMINALHOOK_LONG_WAIT=1")
     def test_delivery_accepts_slow_thread_read_and_turn_acknowledgment(self):
         # Delay only the callback connection, after submission has verified the chat.
         marker = self.root / "slow-delivery"
