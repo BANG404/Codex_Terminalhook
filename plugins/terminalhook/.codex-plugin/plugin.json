@@ -1,6 +1,6 @@
 {
   "name": "terminalhook",
-  "version": "0.8.0-alpha.146.g19da273490c0",
+  "version": "0.9.0-alpha.154.g5e7d2227eaf0",
   "description": "Durable background commands and event-driven completion delivery to the originating Codex chat.",
   "mcpServers": "./.mcp.json",
   "skills": "./skills/",
