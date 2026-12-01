@@ -73,7 +73,7 @@ export class HostBridge {
     this.theme(result.hostContext?.theme);
     this.post({ method: "ui/notifications/initialized", params: {} });
   }
-  async tool<T>(name: "get_task" | "watch_tasks", args: object = {}) {
+  async tool<T>(name: "get_task" | "watch_tasks" | "cancel_task", args: object = {}) {
     return data<T>(
       await this.rpc<ToolResult>("tools/call", { name, arguments: args }, name === "watch_tasks" ? 600000 : 20000),
     );

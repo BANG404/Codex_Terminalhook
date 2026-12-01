@@ -225,6 +225,12 @@ exit code, working directory, and bounded live or saved output. The interface us
 English; task names and output retain their original text. `list_tasks` remains
 available for explicit chat-wide inspection and does not open a panel.
 
+In the original chat, click **Stop task** to cancel a queued or running task.
+The panel shows **Stopping…** until it receives the worker's saved result.
+The worker cleans up the managed process tree and delivers the result to the
+original chat. If the request fails, the panel shows the error and allows another
+attempt while the task is active.
+
 TerminalHook supplies its [project logo](../plugins/terminalhook/assets/terminalhook-logo.svg)
 through the plugin manifest and the MCP server and panel-opening tools. The host
 chooses the icon it shows in the conversation's panel header.
@@ -268,9 +274,10 @@ read the execution state, exit code, and output.
 
 After the MCP Apps initialize handshake, the panel waits for the originating
 `ui/notifications/tool-input` or `ui/notifications/tool-result` callback to identify
-the task. It never calls `list_tasks`. When the callback lacks a task revision,
-the panel reads only that task through host-mediated `get_task`, which includes
-its display metadata and revision. A newer callback takes precedence over an
+the task. It never calls `list_tasks`. The panel reads only that task through
+host-mediated `get_task` when the callback lacks a revision or the panel needs
+to verify ownership before enabling **Stop task**. The read includes the task's
+display metadata and revision. A newer callback takes precedence over an
 older read response. Chat-wide snapshots and results for other tasks are ignored;
 they cannot switch or clear the current card. With no task context the panel stays
 in its waiting state instead of selecting another task from the chat.

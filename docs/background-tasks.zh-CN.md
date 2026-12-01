@@ -184,6 +184,11 @@ MCP 断连不会停止已提交的后台 worker；删除状态前应明确取消
 界面统一使用英语；任务名称和输出保留原始文本。`list_tasks` 仍可用于明确请求的聊天任务查询，
 但不打开面板。
 
+在原聊天中，点击 **Stop task** 即可取消排队或运行中的任务。
+等待取消结果时，面板显示 **Stopping…**，随后根据 worker 保存的结果更新状态。
+worker 会清理受管进程树，并向原聊天交付结果。若停止请求失败，面板会显示错误，
+任务仍处于活动状态时可以重试。
+
 TerminalHook 通过插件清单、MCP 服务端和打开面板的工具提供同一个
 [项目 Logo](../plugins/terminalhook/assets/terminalhook-logo.svg)。
 聊天中面板标题栏显示的图标由宿主决定。
@@ -220,7 +225,8 @@ Svelte 界面使用 [shadcn-svelte](https://www.shadcn-svelte.com/) 组件，
 
 完成 MCP Apps 握手后，面板等待当前工具的 `ui/notifications/tool-input` 或
 `ui/notifications/tool-result` 回调确定任务，不调用 `list_tasks`。
-若回调缺少任务版本，则只通过宿主转发的 `get_task` 读取该任务，返回值包含展示信息和版本。
+回调缺少任务版本，或启用 **Stop task** 前需要验证任务归属时，面板只通过宿主转发的
+`get_task` 读取该任务，返回值包含展示信息和版本。
 读取过程中收到的较新回调优先于旧读取结果。聊天列表快照和其他任务的结果会被忽略，
 不能切换或清空当前卡片。缺少任务上下文时保持等待，不自动选择聊天中的其他任务。
 
