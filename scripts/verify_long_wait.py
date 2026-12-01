@@ -15,7 +15,11 @@ def main():
                       TERMINALHOOK_EXE=str(ROOT / "dist/package/plugins/terminalhook/bin" / binary_name()))
     sys.path.insert(0, str(ROOT / "tests"))
     from test_background import BackgroundTests
-    names = ["test_background_long_wait_survives_disconnect", "test_background_utf8_long_wait"]
+    names = [
+        "test_delivery_accepts_slow_thread_read_and_turn_acknowledgment",
+        "test_background_long_wait_survives_disconnect",
+        "test_background_utf8_long_wait",
+    ]
     if os.name == "nt":
         names.append("test_background_powershell_utf8_long_wait")
     result = unittest.TextTestRunner(verbosity=2).run(unittest.TestSuite(BackgroundTests(name) for name in names))

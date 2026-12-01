@@ -306,9 +306,11 @@ and HTML checksum.
 Every packaged binary is tested from an extracted path with spaces. The tests
 verify protocol, isolated installation, configuration preservation, Git migration
 and rollback, startup updates, explicit upgrades, and the actual cached MCP
-launch command. Long-wait cases cover a 65-second background task across an MCP
-disconnection, 90-second UTF-8 output, and an additional PowerShell test on
-Windows. ZIPs and Git trees retain executable permissions. Linux packages use
+launch command. The required long-wait step covers slow Codex delivery responses,
+a 65-second background task across an MCP disconnection, 90-second UTF-8 output,
+and an additional PowerShell test on Windows. The package protocol step writes
+its test output to the diagnostic artifact as it runs, including on timeout.
+ZIPs and Git trees retain executable permissions. Linux packages use
 Ubuntu 24.04 glibc. macOS packages are unsigned and are distributed without notarization.
 
 The aggregate requires a successful quality gate and all native package jobs, then validates
