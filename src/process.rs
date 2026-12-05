@@ -13,6 +13,7 @@ pub async fn execute(
     input: CommandSpec,
     cancellation: CancellationToken,
     duration: Option<Duration>,
+    through_app_server: bool,
 ) -> Result<Value, String> {
     spec::validate_run(&input)?;
     let rules = spec::validate_wait(&input.output)?;
@@ -22,7 +23,7 @@ pub async fn execute(
         &format!("proc_{}", uuid::Uuid::new_v4().simple()),
     )
     .await?;
-    let mut backend = Backend::spawn(&input).await?;
+    let mut backend = Backend::spawn(&input, through_app_server).await?;
     let mut normalizers: [Normalizer; 2] = Default::default();
     let mut matchers: [MatchBuffer; 2] = Default::default();
     let mut tails: [String; 2] = Default::default();

@@ -66,7 +66,7 @@ def mcp_config(target):
     server = {"command": "cmd.exe", "args": ["/d", "/c", "bin\\terminalhook.exe"]} if target.startswith("windows-") else {
         "command": "./bin/terminalhook", "args": []}
     server.update(cwd=".", startup_timeout_sec=10, tool_timeout_sec=660,
-                  env_vars=["CODEX_HOME", "CODEX_APP_RUNTIME_CLI_PATH", "TERMINALHOOK_CODEX_BIN", "TERMINALHOOK_CODEX_SOCKET"])
+                  env_vars=["CODEX_HOME", "CODEX_SQLITE_HOME", "CODEX_APP_RUNTIME_CLI_PATH", "TERMINALHOOK_CODEX_BIN", "TERMINALHOOK_CODEX_SOCKET"])
     return {"mcpServers": {"terminalhook": server}}
 
 

@@ -30,7 +30,7 @@ The installer adds `mcp__terminalhook` to
 `[features.code_mode].direct_only_tool_namespaces`, preserving other settings.
 The installer sets `approval_mode = "approve"` for `submit_task` when the user
 has set no approval mode for the tool or the TerminalHook server.
-Manual installations need the same host configuration. Open a new chat after an
+Manual installations use the host's existing tool and approval settings. Open a new chat after an
 upgrade to load the current tool catalog.
 
 Example request to Codex:
@@ -38,17 +38,17 @@ Example request to Codex:
 > Run the build and tell me when it finishes.
 
 Submit long or unpredictably timed commands directly with `submit_task`. Use a
-stable `task_key`, program/args, and absolute `cwd`. The tool validates the
-shared Codex daemon and original chat before launch and returns any validation
-error in the same call. Omit `timeout_ms` for no execution deadline and `until`
-for natural exit. After receiving the task ID, end the turn and await delivery
-to the originating chat. In compatible hosts, submission opens a task panel.
+stable `task_key`, program/args, and absolute `cwd`. A new task requires host-provided chat metadata and a Codex CLI with
+`queue` support, unless an explicit shared App Server is configured. Omit `timeout_ms` for no execution deadline and `until`
+for natural exit. After receiving the task ID, end the turn. When a queued completion notice
+arrives, call `get_task` once for the saved result. In compatible hosts,
+submission opens a task panel.
 Use `list_tasks` for chat-wide inspection and `get_task`, `cancel_task`, or
 `retry_delivery` for a specific task. See the
 [background task guide](https://github.com/BANG404/Codex_Terminalhook/blob/alpha/docs/background-tasks.md).
 
-If Desktop uses stdio and submission reports that the shared endpoint is
-unavailable, quit Desktop and run the shared-host launcher from this extracted
+For optional direct tool-output delivery through a shared App Server, quit
+Desktop and run the shared-host launcher from this extracted
 package. Use `pwsh -NoProfile -File ./Start-DesktopSharedHost.ps1` on Windows
 or `sh ./Start-DesktopSharedHost.sh` on macOS. Reopen the original chat in
 that session and submit the task there. Normal Desktop startup restores the

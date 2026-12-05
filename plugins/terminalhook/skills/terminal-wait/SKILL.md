@@ -20,8 +20,9 @@ sufficient to choose background execution.
 1. Submit the command directly with `submit_task`, using a stable
    per-chat `task_key`, program/args array, and native absolute `cwd`. Use `env` for
    command environment overrides. Invoke a shell explicitly for shell syntax.
-   Submission validates the shared host and original chat before starting a new
-   task. If validation fails, report the error returned by `submit_task`.
+   Submission checks host-supplied chat identity and CLI support for `codex queue`.
+   With an explicitly configured shared App Server, submission checks that host
+   and the original chat. If validation fails, report the error returned by `submit_task`.
 2. For CI, builds, and deployments, omit `until` and `timeout_ms` by default so the
    native command can run to natural exit. Prefer a completion event when
    waiting for remote CI. Add a worker deadline
@@ -30,17 +31,20 @@ sufficient to choose background execution.
    The MCP request timeout governs the submission call. The worker runs
    independently. Optional output rules terminate the command on a match.
    The worker uses stdout/stderr pipes and closes stdin.
-3. After the submission returns its `task_id`, end the turn and await the host-delivered
-   result. Do not poll `get_task`/`list_tasks` or resubmit to keep waiting.
+3. After submission returns its `task_id`, end the turn. Do not poll
+   `get_task` or `list_tasks` or resubmit to keep waiting. When a TerminalHook
+   queue notice arrives, call `get_task` once with its exact task ID and report
+   the saved result. A shared host can supply the result directly as tool output.
 
 Identical task keys and arguments return the existing task; changed arguments are
 rejected. Retain the task ID and state directory. An interrupted or ambiguous
 submission requires inspecting its saved state before choosing any new key.
 A matched line does not prove successful natural exit; inspect the actual result,
 exit code, execution state, and delivery receipt before reporting completion.
-For delivery, the existing daemon can resume the stored original chat on the
-same connection. An unavailable daemon or a failed resume leaves the saved
-result available for `retry_delivery`.
+Queue acceptance is recorded as `delivery: "queued"` with a queue ID.
+An unloaded original chat can leave its notice pending. Shared-host delivery can
+resume the original chat on its own App Server. Saved results remain available
+through `get_task`.
 
 ## Dashboard and recovery
 
@@ -51,27 +55,26 @@ through app-only `watch_tasks` with `task_id`; it never calls `list_tasks`.
 `list_tasks` remains available for explicit chat-wide inspection without opening
 a panel. Do not implement a model-driven refresh loop.
 
-`get_task` is for diagnosis and recovery. `cancel_task` cancels an explicitly
+`get_task` reads the result after a queue notice or inspects a task for recovery. `cancel_task` cancels an explicitly
 selected task and cleans up its process tree. `retry_delivery` retries a saved
 result only after delivery failed before submission; it never reruns the command.
 A `sending` or `uncertain` delivery requires reconciling the original chat before
 any recovery. Never blindly replay completion, merge, publication, or deployment
 writes. Execution completion and result delivery are separate states.
 
-Workers and saved results survive MCP disconnection. Commands do not automatically
-resume after OS reboot or worker failure. Closing the panel does not cancel work.
-There is no Stop hook, periodic lifecycle hook, or replacement app server.
+Queue workers run in the MCP service process and stop if that process closes.
+Shared-host workers can survive MCP disconnection. Saved results remain on disk.
+Commands do not automatically resume after OS reboot or worker failure.
+Closing the panel does not cancel work.
 
 ## Host diagnostics
 
-For a proxy failure, include the executable, exit status, and stderr tail when
-the error provides them.
-The proxy prefers `TERMINALHOOK_CODEX_BIN`, then `CODEX_APP_RUNTIME_CLI_PATH`, then
-PATH; `TERMINALHOOK_PROXY_COMMAND` overrides this selection. A stdio-only desktop
-host has no shared control endpoint. Opening another chat does not create one.
-Never start a replacement daemon, resume the chat into another daemon, or change
-permissions to work around a connection failure. Use the host terminal when no compatible
-shared host is available. Only the host supplies `threadId`; never guess a chat ID.
+Queue delivery works with ordinary stdio hosts. The CLI selection order is
+`TERMINALHOOK_CODEX_BIN`, `CODEX_APP_RUNTIME_CLI_PATH`, then `codex` on PATH.
+Set `TERMINALHOOK_CODEX_SOCKET` or `TERMINALHOOK_PROXY_COMMAND` only for explicit
+shared-host delivery. For launch or delivery errors, report the executable, exit
+status, and stderr when present. Use the host terminal when neither configured
+delivery route is available. Read the chat ID only from host-supplied `threadId`.
 
 ## Encoding and output
 

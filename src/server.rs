@@ -19,7 +19,7 @@ impl TerminalHook {
         let tools = vec![
             Tool::new(
                 "submit_task",
-                "Proactively submit an in-scope command when it is expected to take a long time or may wait for an unpredictable duration. The user's task request is sufficient to choose background execution. An independent worker waits without model polling and survives this MCP connection. For CI, builds, and deployments, omit until to wait for natural exit. Omit timeout_ms by default for no execution deadline. Set a finite deadline only when the user or the operation explicitly requires one. Use a stable task_key for idempotency. After receiving the task ID, end the turn and await completion delivery to this chat. Do not poll get_task or resubmit to keep waiting.",
+                "Proactively submit an in-scope command when it is expected to take a long time or may wait for an unpredictable duration. The user's task request is sufficient to choose background execution. A native worker waits without model polling. By default it queues a completion notice for the original chat after saving the result. For CI, builds, and deployments, omit until to wait for natural exit. Omit timeout_ms by default for no execution deadline. Set a finite deadline only when the user or the operation explicitly requires one. Use a stable task_key for idempotency. After receiving the task ID, end the turn. When TerminalHook queues a completion notice, call get_task once for its task ID. Do not poll get_task or resubmit to keep waiting.",
                 schemars::schema_for!(SubmitRequest)
                     .as_object()
                     .unwrap()
@@ -27,7 +27,7 @@ impl TerminalHook {
             ),
             Tool::new(
                 "get_task",
-                "Inspect a durable background task for diagnosis or recovery, including execution result and delivery receipt. This does not wait; do not use it for periodic model-driven polling.",
+                "Read the saved result after a TerminalHook completion notice, or inspect a task for diagnosis or recovery. This does not wait; do not use it for periodic model-driven polling.",
                 schemars::schema_for!(TaskRequest)
                     .as_object()
                     .unwrap()
@@ -110,7 +110,7 @@ impl ServerHandler for TerminalHook {
                 Implementation::new("terminalhook", env!("TERMINALHOOK_VERSION"))
                     .with_icons(vec![crate::ui::logo()]),
             )
-            .with_instructions("Proactively use TerminalHook for commands within the user's task that are expected to take a long time or may wait for an unpredictable duration, such as waiting for CI or a deployment to finish. The user's task request is sufficient to choose background execution. Submit directly with submit_task and a stable task_key. For a new task, submission verifies the existing shared host and originating chat before launch and returns any verification error. After receiving the task ID, end the turn and await completion delivery to this chat. Omit until to wait for natural exit. Leave timeout_ms unset and run the native wait command without an added shell or watcher deadline unless the user or the operation explicitly requires a finite deadline. The MCP request timeout applies to the submission call. The worker's lifetime is independent of it. Do not poll get_task or list_tasks, replay submissions, or start another daemon. Use get_task for diagnosis, cancel_task for explicit cancellation, and retry_delivery only for a saved result whose delivery failed before submission. Uncertain delivery requires reconciliation. Use the host terminal for quick or interactive commands. This package uses native events and existing-daemon callbacks without lifecycle hooks.")
+            .with_instructions("Proactively use TerminalHook for commands within the user's task that are expected to take a long time or may wait for an unpredictable duration, such as waiting for CI or a deployment to finish. The user's task request is sufficient to choose background execution. Submit once with submit_task and a stable task_key, then end the turn. On a queued TerminalHook completion notice, call get_task once with its exact task ID and report the saved result. New submissions require host-provided threadId metadata and a compatible codex queue CLI or explicitly configured shared App Server. Omit until to wait for natural exit. Leave timeout_ms unset and run the native wait command without an added shell or watcher deadline unless the user or the operation explicitly requires a finite deadline. The MCP request timeout applies to the submission call. The worker's lifetime is independent of it. Do not poll get_task or list_tasks, replay submissions, or start another daemon. Use get_task for diagnosis, cancel_task for explicit cancellation, and retry_delivery only for a saved result whose delivery failed before submission. Uncertain delivery requires reconciliation. Use the host terminal for quick or interactive commands. The task panel uses native filesystem events.")
     }
 
     async fn list_tools(

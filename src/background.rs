@@ -21,6 +21,7 @@ use tokio::{
     time::timeout,
 };
 use tokio_util::sync::CancellationToken;
+mod queue;
 #[cfg(windows)]
 mod windows;
 
@@ -97,6 +98,29 @@ struct Job {
     task_id: String,
     thread_id: String,
     request: SubmitRequest,
+    // Tasks written by older releases used the shared App Server.
+    #[serde(default)]
+    delivery_mode: DeliveryMode,
+}
+
+#[derive(Clone, Copy, Default, Deserialize, Eq, PartialEq, Serialize)]
+#[serde(rename_all = "snake_case")]
+enum DeliveryMode {
+    #[default]
+    AppServer,
+    Queue,
+}
+
+impl DeliveryMode {
+    fn for_submission() -> Self {
+        if std::env::var_os("TERMINALHOOK_CODEX_SOCKET").is_some()
+            || std::env::var_os("TERMINALHOOK_PROXY_COMMAND").is_some()
+        {
+            Self::AppServer
+        } else {
+            Self::Queue
+        }
+    }
 }
 
 fn err(e: impl std::fmt::Display) -> String {
@@ -226,12 +250,23 @@ pub async fn submit(
         result["reused"] = json!(true);
         return Ok(result);
     }
+    let delivery_mode = DeliveryMode::for_submission();
     let host = tokio::select! {
-        result=async {let mut host=Bridge::connect().await?;host.verify_thread(thread_id).await?;Ok::<_,String>(host)}=>result?,
-        _=cancellation.cancelled()=>return Err("background submission cancelled before command launch".into()),
+        result = async {
+            match delivery_mode {
+                DeliveryMode::Queue => {
+                    queue::verify().await?;
+                    Ok::<_, String>(None)
+                }
+                DeliveryMode::AppServer => {
+                    let mut host = Bridge::connect().await?;
+                    host.verify_thread(thread_id).await?;
+                    Ok(Some(host))
+                }
+            }
+        } => result?,
+        _ = cancellation.cancelled() => return Err("background submission cancelled before command launch".into()),
     };
-    #[cfg(not(target_os = "macos"))]
-    let mut host = host;
     if cancellation.is_cancelled() {
         return Err("background submission cancelled before command launch".into());
     }
@@ -240,18 +275,32 @@ pub async fn submit(
         task_id: task_id.clone(),
         thread_id: thread_id.into(),
         request,
+        delivery_mode,
     };
     write_json(&path.join("request.json"), &job)?;
-    let mut state = json!({"task_id":task_id,"thread_id":thread_id,"status":"queued","delivery":"pending","created_at_ms":now_ms()});
+    let mut state = json!({
+        "task_id":task_id,"thread_id":thread_id,"status":"queued","delivery":"pending",
+        "delivery_mode":delivery_mode,"created_at_ms":now_ms()
+    });
     write_json(&path.join("state.json"), &state)?;
-    // The macOS coordinator needs only the plugin's existing task-store access.
-    // It delegates the requested command back to Codex under its normal policy.
-    #[cfg(target_os = "macos")]
-    let launched = launch_local_worker(&path);
-    // On Windows the MCP Job Object deliberately forbids local breakaway.
-    #[cfg(not(target_os = "macos"))]
-    let launched = host.launch_worker(&path).await;
-    host.close().await;
+    let launched = if let Some(host) = host {
+        #[cfg(not(target_os = "macos"))]
+        let mut host = host;
+        #[cfg(not(target_os = "macos"))]
+        let launched = host.launch_worker(&path).await;
+        #[cfg(target_os = "macos")]
+        let launched = launch_local_worker(&path);
+        host.close().await;
+        launched
+    } else {
+        let worker_path = path.clone();
+        tokio::spawn(async move {
+            if let Err(error) = worker(&worker_path).await {
+                eprintln!("TerminalHook worker failed: {error}");
+            }
+        });
+        Ok(std::process::id())
+    };
     match launched {
         Ok(pid) => {
             state["worker_pid"] = json!(pid);
@@ -524,7 +573,7 @@ pub async fn cancel(id: &str, thread_id: &str) -> Result<Value, String> {
 pub async fn retry_delivery(id: &str, thread_id: &str) -> Result<Value, String> {
     let (path, job) = owned_job(id, thread_id)?;
     let initial = read_json(&path.join("state.json"))?;
-    if initial["delivery"] == "delivered" {
+    if matches!(initial["delivery"].as_str(), Some("delivered" | "queued")) {
         return Ok(initial);
     }
     if matches!(initial["delivery"].as_str(), Some("sending" | "uncertain")) {
@@ -532,7 +581,7 @@ pub async fn retry_delivery(id: &str, thread_id: &str) -> Result<Value, String> 
     }
     let _lock = lock(&path.join("worker.lock"))?;
     let mut state = read_json(&path.join("state.json"))?;
-    if state["delivery"] == "delivered" {
+    if matches!(state["delivery"].as_str(), Some("delivered" | "queued")) {
         return Ok(state);
     }
     if !matches!(state["delivery"].as_str(), Some("pending" | "failed"))
@@ -545,6 +594,9 @@ pub async fn retry_delivery(id: &str, thread_id: &str) -> Result<Value, String> 
 }
 
 async fn deliver(path: &Path, job: &Job, state: &mut Value) -> Result<(), String> {
+    if job.delivery_mode == DeliveryMode::Queue {
+        return deliver_queue(path, job, state).await;
+    }
     let mut bridge = match Bridge::connect_for_delivery(&job.thread_id).await {
         Ok(bridge) => bridge,
         Err(error) => {
@@ -572,6 +624,27 @@ async fn deliver(path: &Path, job: &Job, state: &mut Value) -> Result<(), String
     write_json(&path.join("state.json"), state)?;
     bridge.close().await;
     Ok(())
+}
+
+async fn deliver_queue(path: &Path, job: &Job, state: &mut Value) -> Result<(), String> {
+    state["delivery"] = json!("sending");
+    write_json(&path.join("state.json"), state)?;
+    match queue::send(&job.thread_id, &job.task_id).await {
+        Ok(queue_id) => {
+            state["delivery"] = json!("queued");
+            state["receipt"] = json!({"queue_id": queue_id});
+            state.as_object_mut().unwrap().remove("delivery_error");
+        }
+        Err(queue::Error::BeforeLaunch(error)) => {
+            state["delivery"] = json!("failed");
+            state["delivery_error"] = json!(error);
+        }
+        Err(queue::Error::Uncertain(error)) => {
+            state["delivery"] = json!("uncertain");
+            state["delivery_error"] = json!(error);
+        }
+    }
+    write_json(&path.join("state.json"), state)
 }
 
 pub async fn worker(path: &Path) -> Result<(), String> {
@@ -646,6 +719,7 @@ async fn run_worker(path: &Path) -> Result<(), String> {
             job.request.command(path),
             cancellation.clone(),
             job.request.timeout_ms.map(Duration::from_millis),
+            job.delivery_mode == DeliveryMode::AppServer,
         )
         .await
     };
