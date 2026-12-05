@@ -41,18 +41,7 @@ impl ProxyCommand {
                 source: "TERMINALHOOK_PROXY_COMMAND",
             }
         } else {
-            let (program, source) = if let Some(program) = get("TERMINALHOOK_CODEX_BIN") {
-                if program.is_empty() {
-                    return Err("TERMINALHOOK_CODEX_BIN must not be empty".into());
-                }
-                (program, "TERMINALHOOK_CODEX_BIN")
-            } else if let Some(program) =
-                get("CODEX_APP_RUNTIME_CLI_PATH").filter(|value| !value.is_empty())
-            {
-                (program, "CODEX_APP_RUNTIME_CLI_PATH")
-            } else {
-                ("codex".into(), "PATH")
-            };
+            let (program, source) = super::codex_bin(&get)?;
             Self {
                 program,
                 args: vec!["app-server".into(), "proxy".into()],

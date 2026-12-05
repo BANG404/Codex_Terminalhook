@@ -9,9 +9,10 @@ English | [简体中文](README.zh-CN.md)
 
 TerminalHook is a Rust MCP server and Codex plugin for durable background commands,
 event-driven task dashboards, and completion delivery to the originating chat.
-Codex submits long or unpredictably timed work once, ends the turn, and receives
-the saved result when it finishes. Native workers wait without model polling and
-survive MCP disconnection.
+Codex submits long or unpredictably timed work once and ends the turn.
+By default, TerminalHook saves the result and runs `codex queue` to notify the
+original chat, where Codex reads it with `get_task`. Native workers wait without
+model polling.
 
 Native testing and distribution cover Windows x64, Linux x64/ARM64, and macOS
 Intel/Apple Silicon. Commands use separate stdout/stderr pipes and closed stdin.
@@ -83,7 +84,9 @@ binary, MCP configuration, and runtime skill.
 
 ### Desktop shared host
 
-If `submit_task` reports that Windows or macOS Desktop has no reachable shared
+Ordinary Desktop sessions use `codex queue`. The optional shared host delivers
+standalone tool output directly and supports workers that survive MCP disconnection.
+If an explicitly configured shared-host session reports that Windows or macOS Desktop has no reachable shared
 endpoint, quit Desktop. In an external terminal, enter the matching extracted
 Release ZIP directory or the `terminalhook-local` Git marketplace root shown by
 `codex plugin marketplace list`. Run the launcher for your platform.
@@ -115,8 +118,8 @@ pass its package directory with `-Source` or `--source`. The installer adds
 `mcp__terminalhook` to `features.code_mode.direct_only_tool_namespaces` and
 sets `approval_mode = "approve"` for `submit_task` when neither that tool nor
 its TerminalHook server already has an approval mode. Open a new chat after
-updating or migrating to load the current tool catalog. Durable workers
-continue independently.
+updating or migrating to load the current tool catalog. Let tasks in the default queue mode finish before restarting.
+Detached shared-host workers continue independently.
 [Codex marketplace commands](https://learn.chatgpt.com/docs/developer-commands#codex-plugin-marketplace)
 
 To switch to a published preview channel, pass `alpha`, `beta`, or `rc` to the
@@ -157,23 +160,23 @@ codex plugin marketplace remove terminalhook-local
 | --- | --- |
 | `submit_task` | Start a long or unpredictably timed command under a stable `task_key` and immediately return its task ID |
 | `list_tasks` | Explicitly inspect the originating chat's tasks without opening a panel |
-| `get_task` | Inspect a saved result, execution state and delivery receipt for diagnosis |
+| `get_task` | Read the saved result after the completion notice, or inspect execution and delivery |
 | `cancel_task` | Cancel an explicitly selected background task and clean up its process tree |
 | `retry_delivery` | Retry a saved result whose delivery failed before submission; never rerun the command |
 | `watch_tasks` | App-only subscription to the current task’s native state events |
 
 Call tools directly in the `mcp__terminalhook` namespace. The installer adds this
 namespace to `[features.code_mode].direct_only_tool_namespaces` while preserving
-other settings. A manual plugin installation needs the same host configuration.
-TerminalHook uses native events and host callbacks for completion delivery.
+other settings. A manual plugin installation uses the host's existing tool and approval settings.
+The task panel receives native filesystem events.
 
 When an in-scope command is expected to take a long time or may wait for an
 unpredictable duration, use `submit_task` proactively. The user's task request
 is sufficient to choose background execution. Submit directly with
-`submit_task`. A new submission requires a reachable shared Codex daemon, CLI
-proxy, and host-provided `threadId` metadata. The tool checks these before
-launch and returns the specific error if validation fails. See
-[Desktop shared host](#desktop-shared-host) for the Windows and macOS launchers.
+`submit_task`. A new submission requires host-provided `threadId` metadata and a
+Codex CLI with `queue` support. TerminalHook selects queued delivery unless the
+shared App Server socket or proxy is explicitly configured.
+See the [background task guide](docs/background-tasks.md) for both modes.
 
 The following example submits a build.
 
@@ -192,8 +195,9 @@ native working directory. For PowerShell UTF-8 output, dot-source the packaged
 Commands are argv arrays; explicitly invoke a shell for shell syntax.
 
 `submit_task` returns `task_id`, `worker_pid`, and `state_dir`. End the turn and
-await delivery to this chat. Do not repeatedly call `get_task` or `list_tasks` to
-wait. Identical retries with the same key reuse the task; changed arguments are
+wait for the completion notice. On that notice, call `get_task` once with its
+task ID. Skip `get_task` when the shared host has already provided the saved
+result as tool output. Do not poll for completion. Identical retries with the same key reuse the task; changed arguments are
 rejected. A lost submission acknowledgement requires inspecting that task before
 considering any new command. See [background tasks](docs/background-tasks.md).
 
@@ -217,8 +221,8 @@ accept long output without accumulating an unbounded matching buffer.
 Omit `timeout_ms` by default. Both omission and `null` leave the worker without an
 execution deadline. Set a finite deadline of 1–31536000000 ms only when the user
 or the operation explicitly requires one. The MCP request timeout governs the
-submission call. The worker runs independently. A match, deadline or explicit
-cancellation cleans up the process tree before saving the result. Natural root
+submission call. The worker can continue after the call returns. A match,
+deadline or explicit cancellation cleans up the process tree before saving the result. Natural root
 exit also cleans up descendants before draining final output. Windows uses a
 kill-on-close Job with a startup assignment gate. Unix uses a process group.
 Descendants that deliberately create another Unix group/session can escape that containment.
@@ -228,9 +232,11 @@ and the actual `exit_code`; nonzero exits mark the task failed. There are no
 connection-local process handles or output cursors. Delivery failure preserves the
 saved result; use `retry_delivery` only after diagnosing a failure before submission.
 An uncertain delivery requires reconciling the original chat instead of replaying it.
-Workers survive MCP disconnect, but execution is not resumed after a reboot or
-worker failure. The dashboard's native state subscriptions do not poll the model.
-Closing the panel does not stop work or lose completion delivery.
+In queue mode, `delivery: "queued"` records acceptance by Codex. It can remain
+pending in Codex if the original chat is unloaded. Queue workers depend on the MCP
+service process. Shared-host workers survive MCP disconnection. Commands do not
+automatically resume after a reboot or worker failure. The dashboard subscribes
+to native state events independently of the task.
 
 ## Verification
 

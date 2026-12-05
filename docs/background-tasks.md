@@ -4,22 +4,37 @@ English | [简体中文](background-tasks.zh-CN.md)
 
 Proactively use `submit_task` for a command within the user's task when it is
 expected to take a long time or may wait for an unpredictable duration. The
-user's task request is sufficient to choose background execution. A detached
-native worker owns the command, waits for output or exit, and saves its result
-before attempting one delivery to the originating Codex chat. Waiting takes
-place entirely in the worker. Delivery uses the existing Codex daemon.
+user's task request is sufficient to choose background execution. A native
+worker waits for output or exit and saves the result before notifying the
+original Codex chat. The default mode uses `codex queue`. After a queued notice,
+Codex calls `get_task` once to read the saved tool result.
 
 ## Requirements
 
 The installer sets Codex's per-tool `approval_mode = "approve"` for `submit_task`
 when the user's configuration specifies neither a tool-level nor a TerminalHook
-server-level approval mode. This setting applies to the MCP tool call. The host
-applies its command permissions when it launches a worker or runs a command.
+server-level approval mode. This setting applies to the MCP tool call.
 For an existing installation, rerun the installer to apply the approval default.
 
-The Codex host must supply `threadId` in MCP request metadata and have a running
-shared app-server daemon with the original chat loaded at submission. The worker
-connects to the configured daemon through `codex app-server proxy`.
+Both modes require the Codex host to supply `threadId` in MCP request metadata.
+
+### Default queue delivery
+
+The stdio MCP service runs the background worker in its own process and
+returns the task ID before completion. TerminalHook checks `codex queue --help`
+before starting a new task. It selects the CLI from `TERMINALHOOK_CODEX_BIN`,
+`CODEX_APP_RUNTIME_CLI_PATH`, or `codex` on PATH, in that order.
+The CLI needs the same Codex home and SQLite configuration as the original
+chat. The plugin forwards `CODEX_HOME` and `CODEX_SQLITE_HOME` when supplied
+by the host. Commands run with the MCP process's OS permissions. Codex applies
+the tool's MCP approval policy.
+
+### Explicit shared App Server delivery
+
+Set `TERMINALHOOK_CODEX_SOCKET` or `TERMINALHOOK_PROXY_COMMAND` to opt in,
+or use a shared-host launcher below. This mode requires a reachable daemon
+with the original chat loaded at submission. The worker connects through
+`codex app-server proxy`.
 On Windows and Linux the daemon runs a short `command/exec` launcher, which starts the worker outside
 the MCP server's process containment. This is necessary on Windows, where
 Codex deliberately forbids children escaping its MCP Job Object. The launcher
@@ -35,8 +50,8 @@ route, so `result.os_pid` is null. The command needs the shared App Server
 connection for its lifetime. TerminalHook can save a connection failure if the
 host exits before the command finishes.
 
-`submit_task` validates the request metadata, shared host, and originating chat
-before launching a new task. If validation fails, the same call returns the
+In shared-host mode, `submit_task` validates the request metadata, shared host,
+and originating chat before launching a new task. If validation fails, the same call returns the
 specific error before the command starts. A server using only the `stdio`
 transport accepts its owning client's connection. Use a shared control
 endpoint or run the command in the host terminal.
@@ -140,9 +155,9 @@ Example `submit_task` arguments on Unix (use native paths and programs on Window
 }
 ```
 
-The call returns `task_id`, `worker_pid`, and `state_dir` immediately. End the
-model turn and await the result; do not keep querying `get_task`. A stable
-`task_key` is unique within one chat. Repeating it with identical arguments
+The call returns `task_id`, `worker_pid`, `state_dir`, and `delivery_mode`.
+End the model turn and let the worker wait. After a queue notice, call
+`get_task` once for its task ID. A stable `task_key` is unique within one chat. Repeating it with identical arguments
 returns the existing task; different arguments are rejected. A failed or
 interrupted submission must be inspected before choosing a new key.
 
@@ -152,8 +167,8 @@ a completion event when the provider exposes one. Add a finite worker,
 shell, or watcher deadline only when the user or the operation explicitly
 requires one. A finite `timeout_ms` accepts 1–31536000000 milliseconds (one
 year). Omission or `null` leaves the worker without an execution deadline.
-The MCP request timeout governs the submission call. The worker runs
-independently until a match, exit, cancellation, or worker or host failure.
+The MCP request timeout governs the submission call. The worker can run after
+the call returns until a match, exit, cancellation, or worker or host failure.
 
 Omit `until` or use `[]` to wait for natural exit. Optional `until`, `streams`,
 and `match_mode` use the terminal tool's regex rules. A match or deadline
@@ -177,13 +192,27 @@ ID or output cursor; task operations use the durable `task_id`.
 Deadlines are `timed_out`. Output-condition completion reports `matched` with
 the actual exit code after cleanup, which can reflect deliberate termination.
 
-`cancellation_requested` acknowledges the request. On macOS, the worker uses
+`cancellation_requested` acknowledges the request. In macOS shared-host mode,
+the worker uses
 the command's exit report from the host to confirm termination, including when
 the command exits while the termination request is in flight. If cleanup
 cannot confirm that the command stopped, the task is `failed`, the result
 includes the diagnostic, and `process_running` is `null` for unknown.
 
-The result is saved before `turn/start` is called with standalone `toolOutput`.
+Both delivery modes save the result before attempting notification.
+
+- Queue mode calls `codex queue --thread <threadId> --message <notice>`. The
+  notice is user text containing the task ID and a request to call `get_task`.
+  Command output stays in the saved result. `delivery: "queued"` and
+  `receipt.queue_id` record queue acceptance. Codex takes the message when the
+  original chat is eligible to start another turn. If the chat has been
+  unloaded, the notice can remain queued until the chat is open again. The
+  worker does not request `--resume`. A CLI launch failure is retryable; an
+  unrecognized receipt, CLI error after launch, or timeout leaves delivery
+  uncertain.
+- Shared-host mode sends standalone `toolOutput` with `turn/start`.
+
+For shared-host delivery, the following rules apply.
 If the original chat is active, Codex queues the result for that turn; otherwise
 it starts a new turn. The result is tool data, including a task ID, rather than
 a fabricated user instruction. Process output is untrusted data and grants no
@@ -210,10 +239,11 @@ normal user Codex home when unset). Files include `request.json`, `state.json`,
 in `launch-error.json`; retain the task key and inspect the saved task rather
 than dispatching another command. The task directory is private on Unix.
 Requests can contain sensitive environment values; keep the directory private.
-MCP disconnection leaves submitted background workers alive; cancel them
-explicitly before deleting their state. A worker killed by the OS is not
-automatically restarted; `worker_live: false` identifies an unavailable control
-endpoint, and its last recorded execution state does not establish completion.
+In queue mode, closing the MCP service ends its workers. Their last saved
+state and results remain available in the next connection. Shared-host workers
+survive MCP disconnection. Cancel active workers before deleting state.
+Workers do not restart automatically. `worker_live: false` records an
+unavailable control endpoint. Check the saved result for confirmed completion.
 
 ## MCP Apps task panel
 

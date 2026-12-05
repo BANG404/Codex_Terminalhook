@@ -1,7 +1,7 @@
 //! Connect only to an existing Codex daemon. Never start a second app server.
 use futures_util::{SinkExt, StreamExt};
 use serde_json::{Value, json};
-use std::{path::PathBuf, time::Duration};
+use std::{ffi::OsString, path::PathBuf, time::Duration};
 use tokio::{
     io::Join,
     process::{ChildStdin, ChildStdout},
@@ -233,6 +233,21 @@ fn thread_is_loaded(thread: &Value) -> Result<bool, String> {
         Some("notLoaded") => Ok(false),
         _ => Err("Codex returned an unknown thread status".into()),
     }
+}
+
+pub(crate) fn codex_bin(
+    get: impl Fn(&str) -> Option<OsString>,
+) -> Result<(OsString, &'static str), String> {
+    if let Some(program) = get("TERMINALHOOK_CODEX_BIN") {
+        if program.is_empty() {
+            return Err("TERMINALHOOK_CODEX_BIN must not be empty".into());
+        }
+        return Ok((program, "TERMINALHOOK_CODEX_BIN"));
+    }
+    if let Some(program) = get("CODEX_APP_RUNTIME_CLI_PATH").filter(|value| !value.is_empty()) {
+        return Ok((program, "CODEX_APP_RUNTIME_CLI_PATH"));
+    }
+    Ok(("codex".into(), "PATH"))
 }
 
 pub fn task_root() -> Result<PathBuf, String> {

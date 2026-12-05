@@ -17,7 +17,7 @@ export const labels = {
   stopping: "Stopping…",
   stopFailed: "Stop failed",
   originalChat: "Task belongs to the original chat",
-  originalChatHelp: "Forking a chat does not transfer its background tasks. Open the original chat to view this task’s current state. Results are still delivered there. Do not resubmit the command to recover its status.",
+  originalChatHelp: "Forking a chat does not transfer its background tasks. Open the original chat to view this task’s current state. The saved result belongs to that chat. Do not resubmit the command to recover its status.",
   status: "Status",
   id: "Task ID",
   cwd: "Directory",

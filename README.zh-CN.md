@@ -9,7 +9,7 @@
 
 TerminalHook 是 Rust MCP 服务和 Codex 插件，用于持久后台命令、事件驱动任务面板，
 以及向原聊天交付完成结果。Codex 会主动将预计耗时较长或完成时间难以预估的任务提交一次，随后结束回合，任务完成后接收已保存结果。
-原生 worker 在本地等待，不轮询模型，可跨越 MCP 断连继续运行。
+原生 worker 在本地等待，模型无需轮询。默认通过 `codex queue` 通知原聊天，再由 Codex 调用 `get_task` 读取已保存的结果。
 
 原生测试和分发覆盖 Windows x64、Linux x64/ARM64、macOS Intel/Apple Silicon。
 命令使用独立 stdout/stderr 管道，stdin 关闭。Windows Job Object 和 Unix 进程组负责子进程约束。
@@ -73,7 +73,8 @@ sh scripts/install.sh --channel production
 
 ### 桌面共享宿主
 
-如果 `submit_task` 报告无法连接 Windows 或 macOS 桌面端的共享端点，请退出桌面端。
+普通桌面会话默认使用 `codex queue`。可选的共享宿主支持直接投递工具输出，worker 可跨 MCP 断连继续运行。
+如果显式配置共享宿主后，`submit_task` 报告无法连接 Windows 或 macOS 桌面端的共享端点，请退出桌面端。
 在外部终端进入对应 Release ZIP 的解压目录，或进入 `codex plugin marketplace list` 显示的
 `terminalhook-local` Git marketplace 根目录，运行对应平台的启动器。
 
@@ -98,7 +99,7 @@ codex plugin marketplace upgrade terminalhook-local
 `--source` 指定本地包目录。安装器会将 `mcp__terminalhook` 加入
 `features.code_mode.direct_only_tool_namespaces`，并在 `submit_task` 及其 TerminalHook
 服务均未配置审批模式时，为该工具写入 `approval_mode = "approve"`。升级或迁移后新开聊天以加载当前工具目录。
-持久后台 worker 会独立继续运行。
+默认队列模式下，请等待任务结束后再重启。共享宿主模式的独立 worker 可继续运行。
 [Codex marketplace 命令](https://learn.chatgpt.com/docs/developer-commands#codex-plugin-marketplace)
 
 如需切换到已发布的预发布渠道，可为安装器的渠道选项传入 `alpha`、`beta` 或 `rc`。
@@ -142,14 +143,13 @@ codex plugin marketplace remove terminalhook-local
 | `watch_tasks` | 仅面板可见，订阅当前任务的原生状态事件 |
 
 直接调用 `mcp__terminalhook` 命名空间下的工具。安装器将其加入
-`[features.code_mode].direct_only_tool_namespaces` 并保留其他设置；手动安装插件时也需配置宿主。
-TerminalHook 通过原生事件与宿主回调交付完成结果。
+`[features.code_mode].direct_only_tool_namespaces` 并保留其他设置；手动安装插件时沿用宿主已有的工具与审批设置。
+任务面板通过原生文件事件更新。
 
 用户请求范围内的命令预计耗时较长，或可能需要等待且完成时间难以预估时，主动调用 `submit_task`。
 用户的任务请求本身足以选择后台执行。直接调用 `submit_task` 即可。
-提交新任务需要可连接的共享 Codex daemon、CLI proxy 及宿主提供的 `threadId` 元数据。
-工具会在启动前校验这些条件，失败时直接返回具体错误。
-Windows 和 macOS 桌面端的启动器见[桌面共享宿主](#桌面共享宿主)。
+提交新任务需要宿主提供的 `threadId` 元数据和支持 `queue` 的 Codex CLI。
+显式配置共享 App Server socket 或代理时使用共享宿主模式。详见[后台任务指南](docs/background-tasks.zh-CN.md)。
 
 以下示例提交一条构建命令。
 
@@ -166,8 +166,9 @@ Windows 使用本机程序或 `pwsh -NoProfile -Command`，并指定本机绝对
 PowerShell UTF-8 输出应在同一 PowerShell 进程中加载包内
 `skills/terminal-wait/scripts/Initialize-Utf8.ps1`。命令使用参数数组；需要 Shell 语法时显式调用 Shell。
 
-`submit_task` 返回 `task_id`、`worker_pid`、`state_dir`。随后结束回合，等待原聊天接收完成结果；
-不要反复调用 `get_task` 或 `list_tasks` 等待。相同键及参数复用已有任务，参数变化会被拒绝。
+`submit_task` 返回 `task_id`、`worker_pid`、`state_dir`。随后结束回合，等待完成通知。
+收到队列通知后用该任务 ID 调用一次 `get_task`。共享宿主已直接提供工具输出时，可直接处理结果。
+等待期间无需轮询。相同键及参数复用已有任务，参数变化会被拒绝。
 启动确认丢失时应先检查原任务，再决定是否执行新命令。详见[后台任务指南](docs/background-tasks.zh-CN.md)。
 
 ## 输出、期限与恢复
@@ -185,15 +186,16 @@ PowerShell UTF-8 输出应在同一 PowerShell 进程中加载包内
 
 默认省略 `timeout_ms`。省略或设为 `null` 时，worker 没有执行期限。
 只有用户或操作明确要求时才设置 1–31536000000 毫秒的有限期限。
-MCP 请求超时只约束提交调用，worker 独立运行。命中、到期、主动取消均在保存结果前清理进程树。
+MCP 请求超时只约束提交调用，worker 可以在调用返回后继续运行。命中、到期、主动取消均在保存结果前清理进程树。
 根进程自然退出时也先清理后代，再排空最终输出。Windows 使用带启动分配门控的
 kill-on-close Job。Unix 使用进程组，主动创建其他组或会话的后代可能脱离约束。
 
 执行与交付状态相互独立。自然退出结果为 `status: "exited"`，包含真实 `exit_code`；
 非零退出码将任务标记为失败。不再提供连接内进程句柄及输出游标。
 交付失败保留已保存结果；诊断确认提交前失败后才使用 `retry_delivery`。
-交付结果不明确时先核对原聊天，不盲目重发。worker 可跨越 MCP 断连，但重启或 worker 故障后不恢复执行。
-面板通过原生状态事件订阅更新，不轮询模型；关闭面板不会停止任务或丢失交付结果。
+交付结果不明确时先核对原聊天，不盲目重发。队列模式下，`delivery: "queued"` 表示 Codex 已收下通知。
+原聊天卸载时，通知可能留在队列里。队列 worker 随 MCP 服务进程运行，共享宿主 worker 可跨 MCP 断连继续运行。
+重启或 worker 故障后命令不会自动恢复。任务面板独立订阅原生状态事件。
 
 ## 验证
 
