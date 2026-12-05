@@ -2,6 +2,7 @@
   import { onMount } from "svelte";
   import { Terminal, ChevronDown, Clock3, Folder } from "@lucide/svelte";
   import * as Collapsible from "$lib/components/ui/collapsible";
+  import { Button } from "$lib/components/ui/button";
   import { ScrollArea } from "$lib/components/ui/scroll-area";
   import StatusBadge from "$lib/components/StatusBadge.svelte";
   import TaskTerminal from "$lib/components/TaskTerminal.svelte";
@@ -14,6 +15,9 @@
   let detailBusy = $state(false);
   let expanded = $state(false);
   let error = $state("");
+  let stopError = $state("");
+  let stopPending = $state(false);
+  let taskVerified = $state(false);
   let foreignTask = $state(false);
   let updated = $state("");
   let now = $state(Date.now());
@@ -23,6 +27,11 @@
   let syncing = false;
   let bridge: HostBridge;
   const standalone = window.parent === window;
+  const active = $derived(!task?.result && (task?.status === "queued" || task?.status === "running"));
+  const canStop = $derived(ready && taskVerified && active);
+  const noticeError = $derived(
+    active && stopError ? `${t.stopFailed}: ${stopError}` : error ? `${t.failed}: ${error}` : "",
+  );
   const elapsed = $derived(
     task?.result?.elapsed_ms != null
       ? `${(task.result.elapsed_ms / 1000).toFixed(1)}s`
@@ -64,6 +73,12 @@
     // callbacks for other tasks must never populate or switch this panel.
     if (stopped || Array.isArray(update.tasks) || typeof update.task_id !== "string") return;
     if (task && task.task_id !== update.task_id) return;
+    // An ID-only callback or cancellation acknowledgment cannot replace an
+    // existing snapshot or interrupt the subscription to its final state.
+    if (task && !update.revision) {
+      void synchronize();
+      return;
+    }
     // Hosts may echo app calls; identical snapshots must not restart reads.
     if (update.revision && update.revision === taskRevision) {
       // A direct get callback can carry fresh output with the same saved-state
@@ -83,7 +98,9 @@
       while (!stopped && ready && task) {
         const before = generation;
         const id = task.task_id;
-        const after = taskRevision;
+        // An active snapshot can come from a fork's history. Verify ownership
+        // with an immediate read before offering a stop action.
+        const after = active && !taskVerified ? "" : taskRevision;
         detailBusy = !after;
         let update: Task;
         try {
@@ -98,9 +115,10 @@
           throw cause;
         }
         if (stopped) return;
-        if (before !== generation) continue;
         if (update.task_id !== id || !update.revision || (after && update.revision === after))
           throw new Error("Invalid task event response");
+        taskVerified = true;
+        if (before !== generation) continue;
         accept(update);
         detailBusy = false;
       }
@@ -109,6 +127,26 @@
     } finally {
       detailBusy = false;
       syncing = false;
+    }
+  }
+  async function stopTask() {
+    if (!task || !canStop || stopPending) return;
+    stopPending = true;
+    stopError = "";
+    error = "";
+    try {
+      const id = task.task_id;
+      const response = await bridge.tool<{ task_id: string }>("cancel_task", { task_id: id });
+      if (response.task_id !== id) throw new Error("Invalid stop response");
+      void synchronize();
+    } catch (cause) {
+      if (stopped) return;
+      if (cause instanceof TaskChatMismatch) {
+        handleError(cause);
+        return;
+      }
+      stopPending = false;
+      stopError = String(cause);
     }
   }
   onMount(() => {
@@ -181,7 +219,16 @@
         <div class="detail-heading">
           <strong title={task.task_key || task.task_id}
             >{task.task_key || task.task_id}</strong
-          ><div class="task-badges"><StatusBadge value={task.status} /><span aria-label={`${t.delivery}: ${statusLabel(task.delivery)}`}><StatusBadge value={task.delivery} /></span></div>
+          >
+          <div class="task-badges">
+            <span aria-live="polite"><StatusBadge value={task.status} /></span>
+            <span aria-label={`${t.delivery}: ${statusLabel(task.delivery)}`}><StatusBadge value={task.delivery} /></span>
+            {#if canStop}
+              <Button variant="destructive" size="xs" disabled={stopPending} onclick={stopTask}>
+                {stopPending ? t.stopping : t.stop}
+              </Button>
+            {/if}
+          </div>
         </div>
         <div class="detail-metrics">
           <span title={t.duration}><Clock3 class="size-3" />{elapsed}</span
@@ -231,14 +278,14 @@
     class="statusbar"
     role="status"
     aria-live="polite"
-    class:is-error={!!error}
+    class:is-error={!!noticeError}
   >
-    <span class="connection-dot" class:connected={ready && !error && !foreignTask}></span>
-    <span class="notice" title={error}
+    <span class="connection-dot" class:connected={ready && !noticeError && !foreignTask}></span>
+    <span class="notice" title={noticeError}
       >{foreignTask
         ? t.originalChat
-        : error
-        ? `${t.failed}: ${error}`
+        : noticeError
+        ? noticeError
         : standalone
           ? t.standalone
           : !ready

@@ -63,10 +63,13 @@ def main():
                            TERMINALHOOK_UTF8_INIT=str(plugin / "skills/terminal-wait/scripts/Initialize-Utf8.ps1"),
                            PYTHONUTF8="1")
         environment.pop("TERMINALHOOK_LONG_WAIT", None)
-        tests = subprocess.run([sys.executable, "-m", "unittest", "discover", "-s", "tests", "-v"],
-                               cwd=ROOT, env=environment, text=True, encoding="utf-8", capture_output=True, timeout=120)
-        (artifacts / "package-protocol-tests.log").write_text(tests.stdout + tests.stderr, encoding="utf-8")
-        assert tests.returncode == 0, tests.stdout + tests.stderr
+        protocol_log = artifacts / "package-protocol-tests.log"
+        with protocol_log.open("wb") as output:
+            tests = subprocess.run(
+                [sys.executable, "-m", "unittest", "discover", "-s", "tests", "-v"],
+                cwd=ROOT, env=environment, stdout=output, stderr=subprocess.STDOUT, timeout=120,
+            )
+        assert tests.returncode == 0, protocol_log.read_text(encoding="utf-8")
         summary = {"passed": True, "platform": target, "version": manifest["version"], "archive_sha256": digest(archive),
                    "source_revision": info["revision"],
                    "source_tree": subprocess.check_output(["git", "rev-parse", "HEAD^{tree}"], cwd=ROOT, text=True).strip(),

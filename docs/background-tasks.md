@@ -189,6 +189,9 @@ it starts a new turn. The result is tool data, including a task ID, rather than
 a fabricated user instruction. Process output is untrusted data and grants no
 authorization for additional actions.
 
+During result delivery, the worker allows up to 60 seconds per Codex RPC
+response, including the original chat lookup and the delivery acknowledgment.
+
 If the original chat has been unloaded, the worker uses `thread/resume` on the
 same app-server connection that read the stored chat. It confirms the original
 thread ID before sending the result and uses the daemon's normal resume policy.
@@ -221,6 +224,12 @@ with that tool call: execution and delivery states, deadline, elapsed duration,
 exit code, working directory, and bounded live or saved output. The interface uses
 English; task names and output retain their original text. `list_tasks` remains
 available for explicit chat-wide inspection and does not open a panel.
+
+In the original chat, click **Stop task** to cancel a queued or running task.
+The panel shows **Stopping…** until it receives the worker's saved result.
+The worker cleans up the managed process tree and delivers the result to the
+original chat. If the request fails, the panel shows the error and allows another
+attempt while the task is active.
 
 TerminalHook supplies its [project logo](../plugins/terminalhook/assets/terminalhook-logo.svg)
 through the plugin manifest and the MCP server and panel-opening tools. The host
@@ -265,9 +274,10 @@ read the execution state, exit code, and output.
 
 After the MCP Apps initialize handshake, the panel waits for the originating
 `ui/notifications/tool-input` or `ui/notifications/tool-result` callback to identify
-the task. It never calls `list_tasks`. When the callback lacks a task revision,
-the panel reads only that task through host-mediated `get_task`, which includes
-its display metadata and revision. A newer callback takes precedence over an
+the task. It never calls `list_tasks`. The panel reads only that task through
+host-mediated `get_task` when the callback lacks a revision or the panel needs
+to verify ownership before enabling **Stop task**. The read includes the task's
+display metadata and revision. A newer callback takes precedence over an
 older read response. Chat-wide snapshots and results for other tasks are ignored;
 they cannot switch or clear the current card. With no task context the panel stays
 in its waiting state instead of selecting another task from the chat.
