@@ -17,6 +17,11 @@ expected to take a long time or may wait for an unpredictable duration, such as
 waiting for CI, a build, or a deployment to finish. The user's task request is
 sufficient to choose background execution.
 
+`submit_task` accepts the optional Task DSL v1 policy
+`workflow: {version: 1, delivery: "auto|daemon|queue", continuation: "may_continue|end_turn"}`.
+Use `daemon` only with an existing shared App Server and `queue` for the official
+Codex App compatibility path. Omit `workflow` to preserve automatic selection.
+
 1. Submit the command directly with `submit_task`, using a stable
    per-chat `task_key`, program/args array, and native absolute `cwd`. Use `env` for
    command environment overrides. Invoke a shell explicitly for shell syntax.
@@ -31,7 +36,9 @@ sufficient to choose background execution.
    The MCP request timeout governs the submission call. The worker runs
    independently. Optional output rules terminate the command on a match.
    The worker uses stdout/stderr pipes and closes stdin.
-3. After submission returns its `task_id`, end the turn. Do not poll
+3. After submission returns its `task_id`, continue unrelated work when
+   `workflow.continuation` is `may_continue`, or end the turn when it is
+   `end_turn`. The worker is independent of the current turn. Do not poll
    `get_task` or `list_tasks` or resubmit to keep waiting. When a TerminalHook
    queue notice arrives, call `get_task` once with its exact task ID and report
    the saved result. A shared host can supply the result directly as tool output.

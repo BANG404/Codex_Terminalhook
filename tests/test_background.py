@@ -278,6 +278,35 @@ class BackgroundTests(unittest.TestCase):
         self.assertEqual(count.read_text(), "one")
         self.assertEqual(len(self.deliveries()), 1)
 
+    def test_workflow_dsl_selects_daemon_and_allows_continuation(self):
+        job = self.submit(
+            "print('workflow policy')",
+            workflow={
+                "version": 1,
+                "delivery": "daemon",
+                "continuation": "may_continue",
+            },
+        )
+        state = self.await_state(job, lambda s: s["delivery"] == "delivered")
+        self.assertEqual(state["delivery_mode"], "app_server")
+        self.assertEqual(state["workflow"]["version"], 1)
+        self.assertEqual(state["workflow"]["delivery"], "daemon")
+        self.assertEqual(state["continuation"], "may_continue")
+        self.assertEqual(state["result"]["exit_code"], 0)
+
+    def test_workflow_dsl_rejects_unknown_version_before_launch(self):
+        marker = self.root / "must-not-launch"
+        rejected = self.call("submit_task", {
+            "task_key": "invalid-workflow",
+            "program": sys.executable,
+            "args": ["-c", f"open({str(marker)!r}, 'w').close()"],
+            "cwd": str(self.root),
+            "workflow": {"version": 2},
+        })
+        self.assertEqual(rejected["status"], "error")
+        self.assertIn("workflow.version", rejected["message"])
+        self.assertFalse(marker.exists())
+
     @unittest.skipUnless(os.name == "nt", "Windows atomic replacement sharing")
     def test_state_replacement_waits_for_temporary_reader(self):
         release = self.root / "release-task"

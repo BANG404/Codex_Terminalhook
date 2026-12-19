@@ -80,6 +80,11 @@ class QueueCompletionTests(unittest.TestCase):
             "program": sys.executable,
             "args": ["-c", f"print({COMMAND_OUTPUT!r})"],
             "cwd": str(self.root),
+            "workflow": {
+                "version": 1,
+                "delivery": "queue",
+                "continuation": "end_turn",
+            },
         }
 
     def finished(self, task_id):
@@ -105,6 +110,8 @@ class QueueCompletionTests(unittest.TestCase):
         state = self.finished(submit["task_id"])
         self.assertEqual(state["status"], "completed")
         self.assertEqual(state["delivery"], "queued", state)
+        self.assertEqual(state["workflow"]["delivery"], "queue")
+        self.assertEqual(state["continuation"], "end_turn")
         self.assertEqual(state["receipt"], {"queue_id": QUEUE_ID})
         self.assertEqual(state["result"]["exit_code"], 0)
         self.assertIn(COMMAND_OUTPUT, state["result"]["output_tail"]["stdout"])
@@ -123,6 +130,18 @@ class QueueCompletionTests(unittest.TestCase):
         rejected = self.call("submit_task", self.request())
         self.assertEqual(rejected["status"], "error")
         self.assertIn("needs a Codex CLI", rejected["message"])
+        self.assertFalse(list((self.root / "tasks").glob("task_*")))
+
+    def test_daemon_requires_an_explicit_shared_host_before_creating_a_task(self):
+        request = self.request()
+        request["workflow"] = {
+            "version": 1,
+            "delivery": "daemon",
+            "continuation": "may_continue",
+        }
+        rejected = self.call("submit_task", request)
+        self.assertEqual(rejected["status"], "error")
+        self.assertIn("workflow.delivery=daemon", rejected["message"])
         self.assertFalse(list((self.root / "tasks").glob("task_*")))
 
     def test_uncertain_queue_delivery_preserves_the_result_without_replay(self):

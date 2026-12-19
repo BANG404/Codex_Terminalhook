@@ -140,6 +140,18 @@ class McpContractTests(unittest.TestCase):
         self.assertFalse(submit["inputSchema"].get("additionalProperties", True))
         self.assertNotIn("mode", submit["inputSchema"]["properties"])
         self.assertNotIn("on_match", submit["inputSchema"]["properties"])
+        schema = submit["inputSchema"]
+        workflow = schema["$defs"]["WorkflowSpec"]
+        self.assertEqual(schema["properties"]["workflow"]["default"]["version"], 1)
+        self.assertEqual(
+            [item["const"] for item in schema["$defs"]["DeliveryPreference"]["oneOf"]],
+            ["auto", "daemon", "queue"],
+        )
+        self.assertEqual(
+            [item["const"] for item in schema["$defs"]["ContinuationPolicy"]["oneOf"]],
+            ["may_continue", "end_turn"],
+        )
+        self.assertIn("version", workflow["properties"])
 
     def test_removed_tools_cannot_be_called_even_with_valid_legacy_arguments(self):
         for ident, name in enumerate(("run_until", "wait_output", "write_input", "stop_process"), 2):

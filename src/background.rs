@@ -1,6 +1,7 @@
 //! Durable, detached jobs with a completion outbox owned by the originating chat.
 use crate::{
     bridge::{self, Bridge},
+    dsl::{DeliveryPreference, WorkflowSpec},
     process,
     spec::{self, CommandSpec, MatchMode, OutputSpec, RuleInput},
 };
@@ -48,6 +49,10 @@ pub struct SubmitRequest {
     pub streams: Vec<String>,
     #[serde(default)]
     pub match_mode: MatchMode,
+    /// Versioned declarative execution and delivery policy. Omit for auto selection
+    /// and permission to continue unrelated work after submission.
+    #[serde(default)]
+    pub workflow: WorkflowSpec,
 }
 
 impl SubmitRequest {
@@ -70,6 +75,7 @@ impl SubmitRequest {
         if self.task_key.is_empty() || self.task_key.len() > 128 {
             return Err("task_key must be 1..128 bytes".into());
         }
+        self.workflow.validate()?;
         spec::validate_deadline(self.timeout_ms)?;
         let command = self.command(Path::new(&self.cwd));
         spec::validate_run(&command)?;
@@ -112,13 +118,26 @@ enum DeliveryMode {
 }
 
 impl DeliveryMode {
-    fn for_submission() -> Self {
-        if std::env::var_os("TERMINALHOOK_CODEX_SOCKET").is_some()
-            || std::env::var_os("TERMINALHOOK_PROXY_COMMAND").is_some()
-        {
-            Self::AppServer
-        } else {
-            Self::Queue
+    fn for_submission(preference: DeliveryPreference) -> Result<Self, String> {
+        match preference {
+            DeliveryPreference::Auto => Ok(
+                if std::env::var_os("TERMINALHOOK_CODEX_SOCKET").is_some()
+                    || std::env::var_os("TERMINALHOOK_PROXY_COMMAND").is_some()
+                {
+                    Self::AppServer
+                } else {
+                    Self::Queue
+                },
+            ),
+            DeliveryPreference::Daemon => {
+                if std::env::var_os("TERMINALHOOK_CODEX_SOCKET").is_none()
+                    && std::env::var_os("TERMINALHOOK_PROXY_COMMAND").is_none()
+                {
+                    return Err("workflow.delivery=daemon requires TERMINALHOOK_CODEX_SOCKET or TERMINALHOOK_PROXY_COMMAND".into());
+                }
+                Ok(Self::AppServer)
+            }
+            DeliveryPreference::Queue => Ok(Self::Queue),
         }
     }
 }
@@ -250,7 +269,7 @@ pub async fn submit(
         result["reused"] = json!(true);
         return Ok(result);
     }
-    let delivery_mode = DeliveryMode::for_submission();
+    let delivery_mode = DeliveryMode::for_submission(request.workflow.delivery)?;
     let host = tokio::select! {
         result = async {
             match delivery_mode {
@@ -310,6 +329,8 @@ pub async fn submit(
             state["program"] = json!(job.request.program);
             state["cwd"] = json!(job.request.cwd);
             state["timeout_ms"] = json!(job.request.timeout_ms);
+            state["workflow"] = serde_json::to_value(&job.request.workflow).map_err(err)?;
+            state["continuation"] = json!(job.request.workflow.continuation);
             Ok(state)
         }
         Err(error) => {
@@ -385,6 +406,8 @@ pub async fn get(id: &str, thread_id: &str) -> Result<Value, String> {
     state["program"] = json!(job.request.program);
     state["cwd"] = json!(job.request.cwd);
     state["timeout_ms"] = json!(job.request.timeout_ms);
+    state["workflow"] = serde_json::to_value(&job.request.workflow).map_err(err)?;
+    state["continuation"] = json!(job.request.workflow.continuation);
     if path.join("launch-error.json").exists() {
         state["launch_error"] = read_json(&path.join("launch-error.json"))?;
     }
@@ -436,6 +459,8 @@ pub async fn list(thread_id: &str) -> Result<Value, String> {
             state["program"] = json!(job.request.program);
             state["cwd"] = json!(job.request.cwd);
             state["timeout_ms"] = json!(job.request.timeout_ms);
+            state["workflow"] = serde_json::to_value(&job.request.workflow).map_err(err)?;
+            state["continuation"] = json!(job.request.workflow.continuation);
             if entry.path().join("result.json").exists() {
                 let result = read_json(&entry.path().join("result.json"))?;
                 state["exit_code"] = result["exit_code"].clone();

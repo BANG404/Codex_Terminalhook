@@ -9,7 +9,8 @@ English | [简体中文](README.zh-CN.md)
 
 TerminalHook is a Rust MCP server and Codex plugin for durable background commands,
 event-driven task dashboards, and completion delivery to the originating chat.
-Codex submits long or unpredictably timed work once and ends the turn.
+Codex submits long or unpredictably timed work once. The versioned Task DSL lets
+the agent continue unrelated work or end the current turn while the worker runs.
 By default, TerminalHook saves the result and runs `codex queue` to notify the
 original chat, where Codex reads it with `get_task`. Native workers wait without
 model polling.
@@ -194,10 +195,12 @@ native working directory. For PowerShell UTF-8 output, dot-source the packaged
 `skills/terminal-wait/scripts/Initialize-Utf8.ps1` in that same PowerShell process.
 Commands are argv arrays; explicitly invoke a shell for shell syntax.
 
-`submit_task` returns `task_id`, `worker_pid`, and `state_dir`. End the turn and
-wait for the completion notice. On that notice, call `get_task` once with its
-task ID. Skip `get_task` when the shared host has already provided the saved
-result as tool output. Do not poll for completion. Identical retries with the same key reuse the task; changed arguments are
+`submit_task` returns `task_id`, `worker_pid`, `state_dir`, and the normalized
+`workflow` policy. With `workflow.continuation=may_continue`, continue unrelated
+work without polling. With `end_turn`, finish the current turn and rely on the
+completion notice. On that notice, call `get_task` once with its task ID. Skip
+`get_task` when the shared host has already provided the saved result as tool
+output. Identical retries with the same key reuse the task; changed arguments are
 rejected. A lost submission acknowledgement requires inspecting that task before
 considering any new command. See [background tasks](docs/background-tasks.md).
 

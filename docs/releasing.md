@@ -281,6 +281,20 @@ checks after publication completes.
 
 ## CD / manual publication
 
+### Delivery profiles across release stages
+
+The Task DSL keeps the two delivery profiles in one source tree. The `daemon`
+profile uses an existing shared Codex App Server and is appropriate for a
+managed host. The `queue` profile uses the official Codex queue and remains
+compatible with an ordinary App session. `auto` selects the profile already
+configured by the host.
+
+Alpha and beta can publish the same source lineage as separate prerelease
+artifacts through `marketplace-alpha` and `marketplace-beta`. They retain the
+same DSL schema while allowing the installed channel to be validated against
+its own host compatibility. Promotion still moves one tested source tree to the
+next stage, and it does not mix binaries or relabel an alpha artifact as beta.
+
 In GitHub Actions, select **Release**, choose the workflow branch and matching
 channel (`production` uses `main`). With **publish** disabled the workflow validates
 without changing release or marketplace refs. Enable it to publish the complete

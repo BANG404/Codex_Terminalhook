@@ -7,6 +7,33 @@
 原生 worker 负责命令执行和等待，先保存结果，再通知原聊天。默认通过 `codex queue`
 发出通知，原聊天收到通知后调用一次 `get_task` 读取已保存的工具结果。
 
+## 任务 DSL v1
+
+`submit_task` 接受可选的声明式 `workflow` 策略。它是 MCP JSON Schema 中的
+小型版本化 DSL，代理可以用它选择交付路径和回合行为，无需编写轮询脚本。
+
+```json
+{
+  "workflow": {
+    "version": 1,
+    "delivery": "auto",
+    "continuation": "may_continue"
+  }
+}
+```
+
+`delivery` 支持 `auto`、`daemon` 和 `queue`。`auto` 保持安装环境已有的选择。
+`daemon` 要求通过 `TERMINALHOOK_CODEX_SOCKET` 或
+`TERMINALHOOK_PROXY_COMMAND` 选定一个现有共享 Codex App Server。
+`queue` 要求官方 `codex queue` 命令，适合普通 Codex App 会话的兼容路径。
+
+`continuation` 支持 `may_continue` 和 `end_turn`，它是提供给代理的策略提示，
+不会改变 worker 的生命周期。`may_continue` 允许提交后继续处理无依赖工作。
+`end_turn` 允许代理结束当前回合并等待后续完成通知。两种策略下 worker 都会继续运行。
+
+服务端会在启动命令前校验 `version`。不支持的版本、未知字段或不可用的交付路径
+会在创建任务目录前失败。
+
 ## 使用条件
 
 如果用户尚未为 `submit_task` 或其 TerminalHook 服务配置审批模式，安装器将该工具的
@@ -129,7 +156,8 @@ Unix 下的 `submit_task` 参数示例，Windows 应改用本机程序和路径�
 }
 ```
 
-调用返回 `task_id`、`worker_pid`、`state_dir` 和 `delivery_mode`。结束模型回合，让 worker 等待命令完成。
+调用返回 `task_id`、`worker_pid`、`state_dir`、`delivery_mode` 及规范化的 `workflow` 策略。
+策略为 `may_continue` 时可以继续处理无依赖工作，策略为 `end_turn` 时可以结束当前回合。
 收到队列通知后，用任务 ID 调用一次 `get_task`。
 稳定的 `task_key` 在同一聊天中唯一：参数相同的重复提交返回已有任务，参数不同则拒绝。
 提交失败或被中断后，应先核查原任务，再决定是否使用新键。
