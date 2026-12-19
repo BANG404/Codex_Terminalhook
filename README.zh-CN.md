@@ -27,20 +27,20 @@ Git 安装需要已安装 Codex CLI 和 Git。Windows 使用 `marketplace` 或 `
 
 安装器将 `mcp__terminalhook` 加入 `[features.code_mode].direct_only_tool_namespaces`，并保留其他设置。
 如果用户尚未为 `submit_task` 或其 TerminalHook 服务配置审批模式，安装器会将该工具的审批模式设为 `approval_mode = "approve"`。
-手动安装也需配置宿主。升级后新开聊天加载当前工具目录。
+手动安装时沿用宿主已有的工具与审批设置。升级后新开聊天加载当前工具目录。
 
 请求示例：
 
 > 运行构建，完成后告诉我结果。
 
 耗时较长或完成时间难以预估的命令可直接调用 `submit_task`。使用稳定的 `task_key`、程序及参数和绝对 `cwd`。
-工具在启动前校验共享 Codex daemon 和原聊天，校验失败时在同一次调用中返回错误。
+提交时需要宿主提供原聊天 ID。默认使用支持 `queue` 的 Codex CLI，显式配置共享 App Server 时使用共享宿主。
 省略 `timeout_ms` 表示无执行期限，省略 `until` 表示等待自然退出。
-拿到任务 ID 后结束回合，等待结果投递到原聊天。在兼容宿主中，提交会打开任务面板。
+拿到任务 ID 后结束回合。收到队列完成通知后调用一次 `get_task` 读取结果。在兼容宿主中，提交会打开任务面板。
 用 `list_tasks` 查看当前聊天的任务，用 `get_task`、`cancel_task` 或 `retry_delivery` 操作单个任务。
 详见[后台任务指南](https://github.com/BANG404/Codex_Terminalhook/blob/alpha/docs/background-tasks.zh-CN.md)。
 
-如果桌面端使用 stdio 且提交报告共享端点不可用，请退出桌面应用，再从本解压目录运行共享宿主启动器。
+如需通过共享 App Server 直接投递工具输出，请退出桌面应用，再从本解压目录运行共享宿主启动器。
 Windows 使用 `pwsh -NoProfile -File ./Start-DesktopSharedHost.ps1`，macOS 使用 `sh ./Start-DesktopSharedHost.sh`。
 在该桌面会话中重新打开原聊天并提交任务。正常启动桌面即可恢复默认传输。
 
