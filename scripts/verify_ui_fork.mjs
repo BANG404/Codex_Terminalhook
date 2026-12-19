@@ -58,7 +58,7 @@ export async function verifyFork(browser, html, denied) {
       } else {
         await frame.locator(".original-chat").filter({ hasText: "Task belongs to the original chat" }).waitFor();
         assert.equal(await frame.locator("#detail pre, #detail button, .statusbar.is-error").count(), 0);
-        assert.match(await frame.locator(".original-chat").innerText(), /Results are still delivered there/);
+        assert.match(await frame.locator(".original-chat").innerText(), /The saved result belongs to that chat/);
         assert.deepEqual((await page.evaluate(() => window.toolCalls)).map(c => c.name),
           [scenario === "watch" ? "watch_tasks" : "get_task"], scenario);
         if (scenario === "callback")
