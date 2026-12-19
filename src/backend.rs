@@ -12,7 +12,7 @@ mod native;
 use crate::spec::CommandSpec;
 
 pub enum Backend {
-    Native(native::Backend),
+    Native(Box<native::Backend>),
     #[cfg(target_os = "macos")]
     AppServer(Box<macos::Backend>),
 }
@@ -26,7 +26,10 @@ impl Backend {
                 .map(Box::new)
                 .map(Self::AppServer);
         }
-        native::Backend::spawn(input).await.map(Self::Native)
+        native::Backend::spawn(input)
+            .await
+            .map(Box::new)
+            .map(Self::Native)
     }
 
     pub fn pid(&self) -> Option<u32> {
