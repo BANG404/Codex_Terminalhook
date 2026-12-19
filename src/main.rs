@@ -1,6 +1,7 @@
 mod backend;
 mod background;
 mod bridge;
+mod dsl;
 mod logs;
 mod matcher;
 mod process;

@@ -8,7 +8,8 @@
 ![TerminalHook 字标与折回琥珀色光标旁的终端提示符](docs/assets/terminalhook-banner.svg)
 
 TerminalHook 是 Rust MCP 服务和 Codex 插件，用于持久后台命令、事件驱动任务面板，
-以及向原聊天交付完成结果。Codex 会主动将预计耗时较长或完成时间难以预估的任务提交一次，随后结束回合，任务完成后接收已保存结果。
+以及向原聊天交付完成结果。Codex 会主动将预计耗时较长或完成时间难以预估的任务提交一次。
+版本化任务 DSL 允许代理继续处理无依赖工作，也允许结束当前回合让 worker 独立运行。
 原生 worker 在本地等待，模型无需轮询。默认通过 `codex queue` 通知原聊天，再由 Codex 调用 `get_task` 读取已保存的结果。
 
 原生测试和分发覆盖 Windows x64、Linux x64/ARM64、macOS Intel/Apple Silicon。
@@ -166,7 +167,8 @@ Windows 使用本机程序或 `pwsh -NoProfile -Command`，并指定本机绝对
 PowerShell UTF-8 输出应在同一 PowerShell 进程中加载包内
 `skills/terminal-wait/scripts/Initialize-Utf8.ps1`。命令使用参数数组；需要 Shell 语法时显式调用 Shell。
 
-`submit_task` 返回 `task_id`、`worker_pid`、`state_dir`。随后结束回合，等待完成通知。
+`submit_task` 返回 `task_id`、`worker_pid`、`state_dir` 及规范化的 `workflow` 策略。
+`workflow.continuation=may_continue` 时可以继续处理无依赖工作，`end_turn` 时可以结束当前回合。
 收到队列通知后用该任务 ID 调用一次 `get_task`。共享宿主已直接提供工具输出时，可直接处理结果。
 等待期间无需轮询。相同键及参数复用已有任务，参数变化会被拒绝。
 启动确认丢失时应先检查原任务，再决定是否执行新命令。详见[后台任务指南](docs/background-tasks.zh-CN.md)。

@@ -229,6 +229,17 @@ Alpha 的 Release 工作流须在同一次尝试中发布 GitHub Release，并�
 
 ## CD / 手动发布
 
+### 跨发布阶段的交付方案
+
+任务 DSL 将两种交付方案保留在同一源码树中。`daemon` 方案使用现有的共享
+Codex App Server，适合受控的共享宿主。`queue` 方案使用官方 Codex 队列，
+兼容普通 App 会话。`auto` 会选择宿主已经配置的方案。
+
+Alpha 和 beta 可以沿同一源码历史分别发布预发布产物，对应
+`marketplace-alpha` 和 `marketplace-beta`。两个渠道使用同一 DSL 版本，
+同时可以分别验证各自的宿主兼容性。阶段提升仍然只移动一棵经过测试的源码树，
+不会混用二进制，也不会把 alpha 产物重新标记为 beta。
+
 GitHub Actions 选择 **Release**，指定工作流分支及匹配渠道（`production` 使用 `main`）。
 **publish** 关闭时仅验证，不改变发布版和 marketplace 引用；启用后发布完整原生产物集。
 四个阶段共用同一套五目标矩阵。

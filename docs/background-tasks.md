@@ -9,6 +9,38 @@ worker waits for output or exit and saves the result before notifying the
 original Codex chat. The default mode uses `codex queue`. After a queued notice,
 Codex calls `get_task` once to read the saved tool result.
 
+## Task DSL v1
+
+`submit_task` accepts an optional declarative `workflow` policy. It is a small
+versioned DSL carried in the MCP JSON schema, so the agent can select delivery
+and turn behavior without writing a polling script.
+
+```json
+{
+  "workflow": {
+    "version": 1,
+    "delivery": "auto",
+    "continuation": "may_continue"
+  }
+}
+```
+
+`delivery` accepts `auto`, `daemon`, or `queue`. `auto` preserves the installed
+behavior. `daemon` requires an existing shared Codex App Server selected by
+`TERMINALHOOK_CODEX_SOCKET` or `TERMINALHOOK_PROXY_COMMAND`. `queue` requires
+the official `codex queue` command and is the compatibility path for ordinary
+Codex App sessions.
+
+`continuation` accepts `may_continue` or `end_turn`. It is an agent-facing
+policy hint. It never changes the worker lifetime. With `may_continue`, the
+agent can do unrelated work after submission. With `end_turn`, the agent can
+finish the current turn and rely on the later completion notice. The worker
+continues in either case.
+
+The server validates `version` before launching the command. Unsupported
+versions, unknown fields, and unavailable delivery transports fail before a
+task directory is created.
+
 ## Requirements
 
 The installer sets Codex's per-tool `approval_mode = "approve"` for `submit_task`
@@ -155,9 +187,10 @@ Example `submit_task` arguments on Unix (use native paths and programs on Window
 }
 ```
 
-The call returns `task_id`, `worker_pid`, `state_dir`, and `delivery_mode`.
-End the model turn and let the worker wait. After a queue notice, call
-`get_task` once for its task ID. A stable `task_key` is unique within one chat. Repeating it with identical arguments
+The call returns `task_id`, `worker_pid`, `state_dir`, `delivery_mode`, and the
+normalized `workflow` policy. The agent may continue unrelated work when the
+policy is `may_continue`, or end the current turn when it is `end_turn`. After
+a queue notice, call `get_task` once for its task ID. A stable `task_key` is unique within one chat. Repeating it with identical arguments
 returns the existing task; different arguments are rejected. A failed or
 interrupted submission must be inspected before choosing a new key.
 
