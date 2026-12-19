@@ -45,7 +45,7 @@ impl Backend {
         }
     }
 
-    pub async fn finish(&mut self) -> Result<Option<i32>, String> {
+    pub async fn finish(self) -> Result<Option<i32>, String> {
         match self {
             Self::Native(backend) => backend.finish().await,
             #[cfg(target_os = "macos")]

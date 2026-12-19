@@ -150,7 +150,7 @@ impl Backend {
         Ok(())
     }
 
-    pub async fn finish(&mut self) -> Result<Option<i32>, String> {
+    pub async fn finish(mut self) -> Result<Option<i32>, String> {
         let cleanup = self.terminate_tree().await;
         if self.process.id().is_some() {
             let _ = self.process.kill().await;
